@@ -17,7 +17,8 @@ enum class EditTool(val label: String, val description: String) {
     FILTERS("Doc & Lens Filter", "Receipt cleaner, whiteboard, magic color"),
     AUTO_ENHANCE("Auto-Clarity", "One-tap desk exposure & shadow balance"),
     ADJUST("Adjustments", "Brightness, contrast, saturation & warmth"),
-    REDACT_MARKUP("Privacy & Markup", "Blackout, pixelate & annotate")
+    REDACT_MARKUP("Privacy & Markup", "Blackout, pixelate & annotate"),
+    TRANSPARENT_BG("Make Transparent", "Remove background, keep the object")
 }
 
 enum class AspectRatioPreset(val label: String, val ratio: Float?) {
@@ -155,6 +156,12 @@ val TARGET_SIZE_PRESETS = listOf(
     TargetSizePreset("< 500 KB (Web Form)", 500 * 1024L),
     TargetSizePreset("< 1 MB (Email)", 1024 * 1024L),
     TargetSizePreset("< 2 MB", 2 * 1024 * 1024L)
+)
+
+data class TransparencySettings(
+    val enabled: Boolean = false,
+    val tolerance: Float = 30f,   // 0..100 — colour distance keyed out as background
+    val edgeSmooth: Float = 40f   // 0..100 — alpha feather radius for jagged edges
 )
 
 data class Adjustments(

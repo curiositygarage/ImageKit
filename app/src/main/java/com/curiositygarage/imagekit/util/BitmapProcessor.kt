@@ -643,6 +643,138 @@ object BitmapProcessor {
         return Bitmap.createScaledBitmap(source, finalW, finalH, true)
     }
 
+    // Make Transparent Background: offline colour-key cutout. Detects the dominant
+    // border colour, keys it out globally (so same-colour regions inside the object
+    // are removed too), and feathers the alpha ramp to avoid hard jagged edges.
+    fun makeBackgroundTransparent(source: Bitmap, tolerance: Float, edgeSmooth: Float): Bitmap {
+        val startTime = System.currentTimeMillis()
+        val width = source.width
+        val height = source.height
+        val pixels = IntArray(width * height)
+        source.getPixels(pixels, 0, width, 0, 0, width, height)
+
+        val palette = detectBackgroundPalette(source)
+        val palR = IntArray(palette.size) { Color.red(palette[it]) }
+        val palG = IntArray(palette.size) { Color.green(palette[it]) }
+        val palB = IntArray(palette.size) { Color.blue(palette[it]) }
+
+        val outer = (tolerance.coerceIn(0f, 100f) / 100f) * 180f
+        val inner = outer * 0.55f
+        val span = (outer - inner).coerceAtLeast(1f)
+
+        var removed = 0
+        for (i in pixels.indices) {
+            val c = pixels[i]
+            val r = Color.red(c)
+            val g = Color.green(c)
+            val b = Color.blue(c)
+            var best = Float.MAX_VALUE
+            for (p in palette.indices) {
+                val dr = (r - palR[p]).toFloat()
+                val dg = (g - palG[p]).toFloat()
+                val db = (b - palB[p]).toFloat()
+                val d2 = dr * dr + dg * dg + db * db
+                if (d2 < best) best = d2
+            }
+            val dist = kotlin.math.sqrt(best)
+            val alpha = when {
+                dist <= inner -> 0
+                dist >= outer -> 255
+                else -> (((dist - inner) / span) * 255f).toInt().coerceIn(0, 255)
+            }
+            if (alpha == 0) removed++
+            pixels[i] = Color.argb(alpha, r, g, b)
+        }
+
+        val radius = Math.round(edgeSmooth.coerceIn(0f, 100f) / 100f * 3f)
+        if (radius > 0) smoothAlphaChannel(pixels, width, height, radius)
+
+        val output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        output.setPixels(pixels, 0, width, 0, 0, width, height)
+
+        Timber.tag(TAG_PROCESSOR).i(
+            "Background keyed out: %dx%d, palette=%d, tolerance=%.0f, smooth=%d, removed=%d/%d px (took %dms)",
+            width, height, palette.size, tolerance, radius, removed, pixels.size,
+            System.currentTimeMillis() - startTime
+        )
+        return output
+    }
+
+    // Separable box blur over the alpha channel only — feathers jagged cutout edges
+    // without touching object colour.
+    private fun smoothAlphaChannel(pixels: IntArray, width: Int, height: Int, radius: Int) {
+        val size = pixels.size
+        val alpha = IntArray(size) { Color.alpha(pixels[it]) }
+        val tmp = IntArray(size)
+        val window = 2 * radius + 1
+
+        for (y in 0 until height) {
+            val row = y * width
+            var sum = 0
+            for (k in -radius..radius) sum += alpha[row + k.coerceIn(0, width - 1)]
+            for (x in 0 until width) {
+                tmp[row + x] = sum / window
+                sum += alpha[row + (x + radius + 1).coerceIn(0, width - 1)]
+                sum -= alpha[row + (x - radius).coerceIn(0, width - 1)]
+            }
+        }
+        for (x in 0 until width) {
+            var sum = 0
+            for (k in -radius..radius) sum += tmp[k.coerceIn(0, height - 1) * width + x]
+            for (y in 0 until height) {
+                val a = (sum / window).coerceIn(0, 255)
+                val c = pixels[y * width + x]
+                pixels[y * width + x] = Color.argb(a, Color.red(c), Color.green(c), Color.blue(c))
+                sum += tmp[(y + radius + 1).coerceIn(0, height - 1) * width + x]
+                sum -= tmp[(y - radius).coerceIn(0, height - 1) * width + x]
+            }
+        }
+    }
+
+    // Dominant border colours: quantized histogram over the four edges, top bins by
+    // frequency. A solid background yields one colour; a gradient yields several,
+    // so keying by minimum distance covers the whole ramp.
+    fun detectBackgroundPalette(source: Bitmap, maxColors: Int = 6): List<Int> {
+        val width = source.width
+        val height = source.height
+        val stride = max(1, (width + height) / 512)
+        val counts = HashMap<Int, Int>()
+        val sums = HashMap<Int, LongArray>()
+
+        fun sample(x: Int, y: Int) {
+            val c = source.getPixel(x, y)
+            val key = ((Color.red(c) shr 3) shl 10) or ((Color.green(c) shr 3) shl 5) or (Color.blue(c) shr 3)
+            counts[key] = (counts[key] ?: 0) + 1
+            val s = sums.getOrPut(key) { LongArray(3) }
+            s[0] += Color.red(c); s[1] += Color.green(c); s[2] += Color.blue(c)
+        }
+
+        var x = 0
+        while (x < width) { sample(x, 0); sample(x, height - 1); x += stride }
+        var y = 0
+        while (y < height) { sample(0, y); sample(width - 1, y); y += stride }
+
+        if (counts.isEmpty()) return listOf(Color.WHITE)
+        val total = counts.values.sum()
+        val floor = max(2, total / 100)
+        return counts.entries
+            .filter { it.value >= floor }
+            .sortedByDescending { it.value }
+            .take(maxColors.coerceAtLeast(1))
+            .map { (key, n) ->
+                val s = sums[key]!!
+                Color.rgb((s[0] / n).toInt(), (s[1] / n).toInt(), (s[2] / n).toInt())
+            }
+            .ifEmpty { listOf(Color.WHITE) }
+    }
+
+    fun detectBackgroundColor(source: Bitmap): Int =
+        detectBackgroundPalette(source, maxColors = 1).firstOrNull() ?: Color.WHITE
+
+    // JPEG cannot store alpha — coerce to PNG while a cutout is active.
+    fun alphaSafeExportFormat(format: ExportFormat, transparencyEnabled: Boolean): ExportFormat =
+        if (transparencyEnabled && format == ExportFormat.JPEG) ExportFormat.PNG else format
+
     // Smart Auto-Fit Target Size Compressor: Iteratively finds optimal resolution & quality to strictly satisfy target byte budget
     fun compressToTargetBytes(
         source: Bitmap,

@@ -2,6 +2,7 @@ package com.curiositygarage.imagekit.ui.screens.editor
 
 import android.graphics.Bitmap
 import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -29,6 +30,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -57,6 +59,7 @@ fun EditorPreviewCanvas(
     onCropRectChange: (Rect) -> Unit,
     activeMarkupType: MarkupType,
     onAddMarkup: (MarkupItem) -> Unit,
+    showTransparencyGrid: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val haptics = LocalHapticFeedback.current
@@ -126,6 +129,48 @@ fun EditorPreviewCanvas(
             val currentImage = if (showCompare && originalBitmap != null) originalBitmap else displayBitmap
 
             if (currentImage != null) {
+                if (showTransparencyGrid && !showCompare) {
+                    val availW = containerWidth - 16f
+                    val availH = containerHeight - 16f
+                    val fitScale = minOf(
+                        availW / currentImage.width,
+                        availH / currentImage.height
+                    )
+                    val drawnW = currentImage.width * fitScale
+                    val drawnH = currentImage.height * fitScale
+                    val originX = (containerWidth - drawnW) / 2f
+                    val originY = (containerHeight - drawnH) / 2f
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val cell = 8.dp.toPx()
+                        val left = originX * density
+                        val top = originY * density
+                        val right = left + drawnW * density
+                        val bottom = top + drawnH * density
+                        clipRect(left = left, top = top, right = right, bottom = bottom) {
+                            drawRect(color = Color(0xFFFFFFFF), topLeft = androidx.compose.ui.geometry.Offset(left, top), size = androidx.compose.ui.geometry.Size(right - left, bottom - top))
+                            var row = 0
+                            var y = top
+                            while (y < bottom) {
+                                var col = 0
+                                var x = left
+                                while (x < right) {
+                                    if ((row + col) % 2 == 0) {
+                                        drawRect(
+                                            color = Color(0xFFD8D8DC),
+                                            topLeft = androidx.compose.ui.geometry.Offset(x, y),
+                                            size = androidx.compose.ui.geometry.Size(minOf(cell, right - x), minOf(cell, bottom - y))
+                                        )
+                                    }
+                                    x += cell
+                                    col++
+                                }
+                                y += cell
+                                row++
+                            }
+                        }
+                    }
+                }
+
                 Crossfade(targetState = showCompare, label = "compare_fade") { comparing ->
                     val bmp = if (comparing && originalBitmap != null) originalBitmap else currentImage
                     Image(

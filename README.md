@@ -39,6 +39,10 @@ haptic feedback, and fluid gestures).
 - **Adjustments** — brightness, contrast, saturation, warmth, vignette, and sharpen.
 - **Privacy & Markup** — blackout boxes, pixelation, blur boxes, highlights, arrow
   callouts, and text notes drawn directly on the canvas.
+- **Make Transparent** — offline background cutout: detects the dominant border colour
+  (solid or gently gradient backgrounds), keys it out globally — including same-colour
+  regions *inside* the object — and feathers jagged edges. Live checkerboard preview;
+  exports alpha-preserving PNG/WebP (JPEG is disabled while the cutout is active).
 - **Compare** — hold-to-reveal the original while pressed.
 
 ### Batch Processing
@@ -70,11 +74,27 @@ ImageKit has four tabs along the bottom: **Home**, **Studio**, **Batch**, and **
 
 ### 2. Edit in the Studio
 1. Choose a tool from the editor's tool dock:
-   **Optimize · Crop · Filters · Auto · Adjust · Markup**.
+   **Optimize · Crop · Filters · Auto · Adjust · Markup · Cutout**.
 2. Apply edits. The live canvas shows the result immediately, and every change is
    pushed onto an undo/redo history (use **Undo** / **Redo** in the top bar;
    **Reset** returns to the original).
 3. Use **Compare** to hold-and-reveal the original while pressed.
+
+### Make Transparent Background (Cutout)
+1. Open the **Cutout** tool from the Studio dock and switch on **Remove Background**.
+2. The app samples the image border to detect the background colour (a small palette,
+   so gentle gradients are covered) and shows it as a swatch.
+3. Tune **Colour Tolerance** to key out more or less of the background, and
+   **Edge Smoothing** to feather rough/jagged object edges.
+4. The canvas previews transparency on a checkerboard. Same-colour areas *inside* the
+   object are removed too — the key is global, not border-only.
+5. Save: exports use **PNG or WebP** to preserve alpha. JPEG is unavailable while the
+   cutout is active (JPEG cannot store transparency).
+
+This is a pure on-device colour-key algorithm — **no AI, no network**. It works best on
+solid or gently gradient backgrounds (product shots, scans, logos, receipts). Busy or
+textured photographic backgrounds are outside its design scope; tune tolerance, or use
+Markup for manual cleanup.
 
 ### 3. Export or Save
 - Open **Optimize** and set:
@@ -193,8 +213,9 @@ app/src/main/java/com/curiositygarage/imagekit/
     │       ├── CropOverlayView.kt
     │       ├── EditorPreviewCanvas.kt
     │       ├── ExportOptionsPanel.kt
-    │       ├── FilterStrip.kt
-    │       └── MarkupToolbar.kt
+│       ├── FilterStrip.kt
+│       ├── MarkupToolbar.kt
+│       └── TransparencyPanel.kt
     └── theme/
         ├── Color.kt               # iOS system semantic palette
         ├── Theme.kt               # Dark/light theme

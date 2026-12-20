@@ -148,6 +148,17 @@
     <string name="library_total_savings">Saved %1$s storage</string>
     <string name="library_view_in_editor">Edit in Studio</string>
 
+    <!-- Make Transparent Background -->
+    <string name="transparent_panel_header">Background Cutout</string>
+    <string name="transparent_enable">Remove Background</string>
+    <string name="transparent_detected_bg">Detected background colour</string>
+    <string name="transparent_tuning_header">Cutout Tuning</string>
+    <string name="transparent_tolerance">Colour Tolerance</string>
+    <string name="transparent_edge_smooth">Edge Smoothing</string>
+    <string name="transparent_reset">Reset Cutout</string>
+    <string name="transparent_export_note">Transparency is kept in PNG &amp; WebP exports. JPEG is unavailable while the cutout is active.</string>
+    <string name="export_format_alpha_footer">JPEG cannot store transparency — export uses PNG or WebP while the cutout is active.</string>
+
     <!-- Status Messages & Placeholders -->
     <string name="status_loaded_sample">Loaded %1$s Sample</string>
     <string name="status_image_loaded">Image loaded (%1$d×%2$d px)</string>

@@ -2,6 +2,7 @@ package com.curiositygarage.imagekit.viewmodel
 
 import android.app.Application
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -15,6 +16,7 @@ import com.curiositygarage.imagekit.model.MarkupType
 import com.curiositygarage.imagekit.model.NavigationTab
 import com.curiositygarage.imagekit.model.ResizeScale
 import com.curiositygarage.imagekit.model.SavedImageItem
+import com.curiositygarage.imagekit.model.TransparencySettings
 import com.curiositygarage.imagekit.model.WebUploadPreset
 import com.curiositygarage.imagekit.util.BitmapProcessor
 import com.curiositygarage.imagekit.util.SampleImages
@@ -46,6 +48,10 @@ data class EditorUiState(
     val markups: List<MarkupItem> = emptyList(),
     val activeMarkupType: MarkupType = MarkupType.BLACKOUT,
 
+    // Make Transparent Background
+    val transparency: TransparencySettings = TransparencySettings(),
+    val detectedBackgroundColor: Int = Color.WHITE,
+
     // Web & HTML Upload Optimizer
     val selectedWebPreset: WebUploadPreset? = null,
     val resizeScale: ResizeScale = ResizeScale.FULL,
@@ -74,7 +80,8 @@ private data class HistorySnapshot(
     val baseBitmap: Bitmap,
     val filter: FilterPreset,
     val adjustments: Adjustments,
-    val markups: List<MarkupItem>
+    val markups: List<MarkupItem>,
+    val transparency: TransparencySettings
 )
 
 class ImageEditorViewModel(application: Application) : AndroidViewModel(application) {
@@ -161,6 +168,8 @@ class ImageEditorViewModel(application: Application) : AndroidViewModel(applicat
                 selectedFilter = FilterPreset.ORIGINAL,
                 adjustments = Adjustments(),
                 markups = emptyList(),
+                transparency = TransparencySettings(),
+                detectedBackgroundColor = Color.WHITE,
                 cropRectNorm = androidx.compose.ui.geometry.Rect(0f, 0f, 1f, 1f),
                 selectedWebPreset = null,
                 selectedTargetBytes = null,
@@ -182,7 +191,8 @@ class ImageEditorViewModel(application: Application) : AndroidViewModel(applicat
                 baseBitmap = base,
                 filter = _uiState.value.selectedFilter,
                 adjustments = _uiState.value.adjustments,
-                markups = _uiState.value.markups.toList()
+                markups = _uiState.value.markups.toList(),
+                transparency = _uiState.value.transparency
             )
         )
         if (undoStack.size > 15) {
@@ -198,7 +208,8 @@ class ImageEditorViewModel(application: Application) : AndroidViewModel(applicat
             baseBitmap = _uiState.value.currentBaseBitmap ?: return,
             filter = _uiState.value.selectedFilter,
             adjustments = _uiState.value.adjustments,
-            markups = _uiState.value.markups
+            markups = _uiState.value.markups,
+            transparency = _uiState.value.transparency
         )
         redoStack.add(currentSnapshot)
 
@@ -210,6 +221,7 @@ class ImageEditorViewModel(application: Application) : AndroidViewModel(applicat
                 selectedFilter = previous.filter,
                 adjustments = previous.adjustments,
                 markups = previous.markups,
+                transparency = previous.transparency,
                 canUndo = undoStack.isNotEmpty(),
                 canRedo = true
             )
@@ -223,7 +235,8 @@ class ImageEditorViewModel(application: Application) : AndroidViewModel(applicat
             baseBitmap = _uiState.value.currentBaseBitmap ?: return,
             filter = _uiState.value.selectedFilter,
             adjustments = _uiState.value.adjustments,
-            markups = _uiState.value.markups
+            markups = _uiState.value.markups,
+            transparency = _uiState.value.transparency
         )
         undoStack.add(currentSnapshot)
 
@@ -235,6 +248,7 @@ class ImageEditorViewModel(application: Application) : AndroidViewModel(applicat
                 selectedFilter = next.filter,
                 adjustments = next.adjustments,
                 markups = next.markups,
+                transparency = next.transparency,
                 canUndo = true,
                 canRedo = redoStack.isNotEmpty()
             )
@@ -252,6 +266,7 @@ class ImageEditorViewModel(application: Application) : AndroidViewModel(applicat
                 selectedFilter = FilterPreset.ORIGINAL,
                 adjustments = Adjustments(),
                 markups = emptyList(),
+                transparency = TransparencySettings(),
                 selectedAspectRatio = AspectRatioPreset.FREE,
                 cropRectNorm = androidx.compose.ui.geometry.Rect(0f, 0f, 1f, 1f),
                 statusMessage = "Reset to original image"
@@ -379,6 +394,29 @@ class ImageEditorViewModel(application: Application) : AndroidViewModel(applicat
         saveHistory()
     }
 
+    // --- Make Transparent Background ---
+
+    fun updateTransparency(settings: TransparencySettings) {
+        val wasEnabled = _uiState.value.transparency.enabled
+        _uiState.update { it.copy(transparency = settings) }
+        if (settings.enabled && !wasEnabled) {
+            val base = _uiState.value.currentBaseBitmap
+            if (base != null) {
+                viewModelScope.launch {
+                    val bg = withContext(Dispatchers.Default) {
+                        BitmapProcessor.detectBackgroundColor(base)
+                    }
+                    _uiState.update { it.copy(detectedBackgroundColor = bg) }
+                }
+            }
+        }
+        updatePreview()
+    }
+
+    fun commitTransparency() {
+        saveHistory()
+    }
+
     // --- Markups & Redactions ---
 
     fun setActiveMarkupType(type: MarkupType) {
@@ -492,17 +530,26 @@ class ImageEditorViewModel(application: Application) : AndroidViewModel(applicat
             val keepAspect = _uiState.value.maintainAspectRatio
             val scale = _uiState.value.resizeScale
             val targetBytes = _uiState.value.selectedTargetBytes
-            var format = _uiState.value.exportFormat
+            var format = BitmapProcessor.alphaSafeExportFormat(
+                _uiState.value.exportFormat,
+                _uiState.value.transparency.enabled
+            )
             var quality = _uiState.value.exportQuality
 
             val rendered = withContext(Dispatchers.Default) {
                 val filtered = BitmapProcessor.applyFilterAndAdjustments(base, filter, adjustments)
                 val marked = BitmapProcessor.applyMarkups(filtered, markups)
+                val cutout = if (_uiState.value.transparency.enabled) {
+                    val t = _uiState.value.transparency
+                    BitmapProcessor.makeBackgroundTransparent(marked, t.tolerance, t.edgeSmooth)
+                } else {
+                    marked
+                }
 
                 val scaled = if (isCustomDim && cWidth > 0 && cHeight > 0) {
-                    BitmapProcessor.resizeToDimensions(marked, cWidth, cHeight, keepAspect)
+                    BitmapProcessor.resizeToDimensions(cutout, cWidth, cHeight, keepAspect)
                 } else {
-                    BitmapProcessor.resizeBitmap(marked, scale)
+                    BitmapProcessor.resizeBitmap(cutout, scale)
                 }
 
                 if (targetBytes != null && targetBytes > 0) {

@@ -91,6 +91,7 @@ fun ExportOptionsPanel(
     onExportQualityChange: (Int) -> Unit,
     estimatedSizeBytes: Long,
     originalSizeBytes: Long,
+    transparencyActive: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val haptics = LocalHapticFeedback.current
@@ -248,10 +249,17 @@ fun ExportOptionsPanel(
         }
 
         // Export Format Segmented Control
-        IosGroupedCard(header = stringResource(R.string.export_format_header)) {
+        IosGroupedCard(
+            header = stringResource(R.string.export_format_header),
+            footer = if (transparencyActive) stringResource(R.string.export_format_alpha_footer) else null
+        ) {
             Column(modifier = Modifier.padding(12.dp)) {
                 IosSegmentedControl(
-                    items = ExportFormat.entries,
+                    items = if (transparencyActive) {
+                        ExportFormat.entries.filter { it != ExportFormat.JPEG }
+                    } else {
+                        ExportFormat.entries
+                    },
                     selectedItem = exportFormat,
                     onItemSelected = {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)

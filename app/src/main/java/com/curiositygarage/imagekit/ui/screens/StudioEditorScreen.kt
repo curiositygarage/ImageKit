@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Compress
 import androidx.compose.material.icons.filled.Crop
+import androidx.compose.material.icons.filled.LayersClear
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -71,6 +72,7 @@ import com.curiositygarage.imagekit.ui.screens.editor.EditorPreviewCanvas
 import com.curiositygarage.imagekit.ui.screens.editor.ExportOptionsPanel
 import com.curiositygarage.imagekit.ui.screens.editor.FilterStrip
 import com.curiositygarage.imagekit.ui.screens.editor.MarkupToolbar
+import com.curiositygarage.imagekit.ui.screens.editor.TransparencyPanel
 import com.curiositygarage.imagekit.ui.theme.IosCardSurface
 import com.curiositygarage.imagekit.ui.theme.IosLabelPrimary
 import com.curiositygarage.imagekit.ui.theme.IosLabelSecondary
@@ -124,7 +126,8 @@ fun StudioEditorScreen(
                 cropRectNorm = uiState.cropRectNorm,
                 onCropRectChange = { viewModel.updateCropRect(it) },
                 activeMarkupType = uiState.activeMarkupType,
-                onAddMarkup = { viewModel.addMarkup(it) }
+                onAddMarkup = { viewModel.addMarkup(it) },
+                showTransparencyGrid = uiState.transparency.enabled
             )
 
             if (uiState.isLoading || uiState.isProcessing) {
@@ -226,7 +229,8 @@ fun StudioEditorScreen(
                                 exportQuality = uiState.exportQuality,
                                 onExportQualityChange = { viewModel.setExportQuality(it) },
                                 estimatedSizeBytes = uiState.estimatedSizeBytes,
-                                originalSizeBytes = uiState.originalEstimatedSizeBytes
+                                originalSizeBytes = uiState.originalEstimatedSizeBytes,
+                                transparencyActive = uiState.transparency.enabled
                             )
                         }
                         EditTool.CROP_ROTATE -> {
@@ -262,6 +266,14 @@ fun StudioEditorScreen(
                                 markups = uiState.markups,
                                 onRemoveMarkup = { viewModel.removeMarkup(it) },
                                 onClearMarkups = { viewModel.clearMarkups() }
+                            )
+                        }
+                        EditTool.TRANSPARENT_BG -> {
+                            TransparencyPanel(
+                                settings = uiState.transparency,
+                                detectedBackgroundColor = uiState.detectedBackgroundColor,
+                                onTransparencyChanged = { viewModel.updateTransparency(it) },
+                                onCommitTransparency = { viewModel.commitTransparency() }
                             )
                         }
                         else -> {}
@@ -411,6 +423,7 @@ private fun StudioToolDock(
                     EditTool.AUTO_ENHANCE -> Icons.Default.AutoFixHigh
                     EditTool.ADJUST -> Icons.Default.Tune
                     EditTool.REDACT_MARKUP -> Icons.Default.Brush
+                    EditTool.TRANSPARENT_BG -> Icons.Default.LayersClear
                 }
 
                 Column(
@@ -452,6 +465,7 @@ private fun StudioToolDock(
                             EditTool.AUTO_ENHANCE -> "Auto"
                             EditTool.ADJUST -> "Adjust"
                             EditTool.REDACT_MARKUP -> "Markup"
+                            EditTool.TRANSPARENT_BG -> "Cutout"
                         },
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 11.sp,
